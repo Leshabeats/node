@@ -1,0 +1,54 @@
+name: Node watch 61906 full build and test
+on:
+  push:
+    branches: [feat/ci-watch-61906]
+permissions:
+  contents: read
+jobs:
+  verify:
+    if: github.repository == 'Leshabeats/node'
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-24.04, macos-15]
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 350
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0
+        with:
+          python-version: '3.13'
+      - name: Select Clang on Linux
+        if: runner.os == 'Linux'
+        run: |
+          if ! command -v clang++-19; then
+            sudo apt-get update
+            sudo apt-get install -y clang-19
+          fi
+          echo CC=clang-19 >> "$GITHUB_ENV"
+          echo CXX=clang++-19 >> "$GITHUB_ENV"
+      - name: Select Xcode on macOS
+        if: runner.os == 'macOS'
+        run: |
+          if [ -d /Applications/Xcode_16.4.app ]; then
+            sudo xcode-select -s /Applications/Xcode_16.4.app
+          fi
+          xcodebuild -version
+      - name: Prepare build
+        run: |
+          df -h .
+          rustup override set 1.88
+          ./configure
+      - name: Full release build
+        id: build
+        run: make -j4
+      - name: Watch regression on built binary
+        run: |
+          ./out/Release/node --version
+          ./out/Release/node --expose-internals test/parallel/test-watch-mode-env-file.mjs
+          ./out/Release/node --expose-internals test/parallel/test-watch-mode-files_watcher.mjs
+      - name: Full default test suite
+        if: always() && !cancelled() && steps.build.outcome == 'success'
+        run: make -j4 test TEST_CI_ARGS="-p actions"
